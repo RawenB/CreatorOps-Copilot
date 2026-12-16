@@ -18,6 +18,7 @@ build/
 # Data (raw corpus and generated artifacts are reproducible via scripts)
 data/raw/
 data/processed/
+data/clauses/
 data/*.sqlite
 data/*.sqlite-*
 data/qdrant*/
