@@ -96,17 +96,6 @@ def structure_chunks(text: str, max_chars: int = MAX_CHARS, overlap: int = OVERL
     return chunks
 
 
-def fixed_chunks(text: str, size: int = MAX_CHARS, overlap: int = OVERLAP) -> list[Chunk]:
-    chunks = []
-    pos = 0
-    while pos < len(text):
-        piece = text[pos : pos + size]
-        if piece.strip():
-            chunks.append(Chunk(piece.strip(), "", pos, min(pos + size, len(text))))
-        pos += size - overlap
-    return chunks
-
-
 CLAUSE_KEYWORDS = {
     "exclusivity": ["exclusiv"],
     "non_compete": ["non-compet", "noncompet", "competitor", "non-solicit"],

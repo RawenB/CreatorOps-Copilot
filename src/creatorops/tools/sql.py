@@ -17,7 +17,7 @@ from creatorops.config import settings
 
 ALLOWED_TABLES = {
     "platforms", "creators", "accounts", "brands", "campaigns", "posts",
-    "post_metrics_daily", "schedule", "approvals", "contracts_index",
+    "post_metrics_daily", "schedule", "contracts_index",
 }  # fmt: skip
 
 TABLE_DESCRIPTIONS = {
@@ -39,7 +39,6 @@ TABLE_DESCRIPTIONS = {
     "Engagement rate = 1.0 * SUM(likes + comments + shares + saves) / SUM(reach) "
     "(multiply by 1.0 to avoid integer division).",
     "schedule": "Posts planned in the future (status 'scheduled').",
-    "approvals": "Approval requests for write actions. decision is NULL while pending.",
     "contracts_index": "One row per brand contract (contract_id like 'C003'): start_date, end_date, "
     "fee_usd, exclusivity (1/0) and exclusivity_category. doc_id links to the contract document.",
 }

@@ -27,12 +27,8 @@ def test_server_lists_all_tools():
             return [t.name for t in (await client.list_tools()).tools]
 
     names = asyncio.run(go())
-    for name in ["search_policies", "compare_policy_versions", "find_clause", "run_sql",
-                 "explain_schema", "schedule_post", "list_approvals", "check_post_compliance",
-                 "classify_clause", "create_ticket", "list_tickets"]:  # fmt: skip
-        assert name in names
-    # approving is only possible for a human in the UI / API, not for an MCP client
-    assert not any("decide" in n or "approve" in n for n in names)
+    assert set(names) == {"search_policies", "compare_policy_versions", "find_clause",
+                          "explain_schema", "run_sql", "check_post_compliance"}  # fmt: skip
 
 
 def test_search_policies_returns_sources():
@@ -43,11 +39,3 @@ def test_search_policies_returns_sources():
 def test_run_sql_is_read_only():
     assert call("run_sql", {"query": "SELECT COUNT(*) FROM creators"})["rows"] == [[8]]
     assert "error" in call("run_sql", {"query": "DROP TABLE creators"})
-
-
-def test_schedule_post_only_creates_an_approval():
-    result = call("schedule_post", {"creator": "Creator A", "platform": "Instagram",
-                                    "post_datetime": "2030-01-10 18:00", "caption": "Hi #ad"})  # fmt: skip
-    assert result["status"] == "pending_approval"
-    pending = call("list_approvals")
-    assert result["approval_id"] in [a["approval_id"] for a in pending]

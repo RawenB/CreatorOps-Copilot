@@ -1,6 +1,5 @@
 from creatorops.ingestion.chunking import (
     find_sections,
-    fixed_chunks,
     guess_clause_type,
     structure_chunks,
 )
@@ -54,13 +53,6 @@ def test_long_section_is_split_with_size_limit():
     assert len(chunks) > 5
     assert all(len(c.text) <= 500 for c in chunks)
     assert all(c.section_path == "Big section" for c in chunks)
-
-
-def test_fixed_chunks_cover_the_text():
-    text = "abcdefghij" * 100
-    chunks = fixed_chunks(text, size=300, overlap=50)
-    assert chunks[0].char_start == 0
-    assert chunks[-1].char_end == len(text)
 
 
 def test_guess_clause_type():

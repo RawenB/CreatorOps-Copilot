@@ -15,11 +15,8 @@ def date_to_int(d: str | None) -> int:
 
 
 class VectorStore:
-    def __init__(self, collection: str, dim: int, path=None, url=None):
-        if url:
-            self.client = QdrantClient(url=url)
-        else:
-            self.client = QdrantClient(path=str(path))
+    def __init__(self, collection: str, dim: int, path):
+        self.client = QdrantClient(path=str(path))
         self.collection = collection
         if not self.client.collection_exists(collection):
             self.client.create_collection(

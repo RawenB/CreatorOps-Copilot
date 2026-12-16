@@ -33,17 +33,10 @@ mlartifacts/
 wandb/
 checkpoints/
 
-# Eval run outputs (keep summarized reports in reports/)
+# Eval run outputs (the results are in docs/evaluation.md)
 eval/runs/
-
-# Frontend
-node_modules/
-app/dist/
 
 # OS / editors
 .DS_Store
 .idea/
 .vscode/
-
-# ablation indexes (rebuilt by eval/ablations.py)
-data/ablation/

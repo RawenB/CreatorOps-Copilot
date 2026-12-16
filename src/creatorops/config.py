@@ -24,16 +24,13 @@ class Settings(BaseSettings):
     manifest_path: Path = DATA_DIR / "manifest.csv"
     db_path: Path = DATA_DIR / "creatorops.sqlite"
 
-    # vector store: "local" (no docker needed) or "server" (docker compose)
-    qdrant_mode: str = "local"
+    # vector store (Qdrant in a local folder)
     qdrant_path: Path = DATA_DIR / "qdrant"
-    qdrant_url: str = "http://localhost:6333"
     collection_name: str = "chunks"
 
     # retrieval
     embedding_model: str = "BAAI/bge-base-en-v1.5"
     reranker_model: str = "BAAI/bge-reranker-v2-m3"
-    top_k: int = 10
     use_reranker: bool = True
 
     # llm: "ollama" or "fake" (fake is used in tests and CI)

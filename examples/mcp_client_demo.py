@@ -1,7 +1,7 @@
 """Small demo: start the CreatorOps MCP server over stdio and call a few tools.
 
 Run: uv run python examples/mcp_client_demo.py
-(needs the database and the index: make db corpus ingest)
+(needs the database and the index: make data)
 """
 
 import asyncio
@@ -59,10 +59,10 @@ async def main():
         for s in data(result)["sources"][:2]:
             print("-", s["title"], "|", s["section"], "\n ", s["text"][:200].replace("\n", " "))
 
-        print("\n--- schedule_post (only creates a pending approval)")
-        show(await client.call_tool("schedule_post", {
-            "creator": "Creator A", "platform": "Instagram",
-            "post_datetime": "2030-01-10 18:00", "caption": "New drop! #ad"}))  # fmt: skip
+        print("\n--- check_post_compliance")
+        show(await client.call_tool("check_post_compliance", {
+            "caption": "New drop! #fashion #ootd #style #ad #love", "platform": "instagram",
+            "is_paid": True}))  # fmt: skip
 
 
 if __name__ == "__main__":

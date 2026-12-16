@@ -10,7 +10,6 @@ A few anomalies are planted on purpose so analytics questions are interesting:
 - two paid posts without a disclosure label, both by Creator B (compliance problem)
 """
 
-import json
 import sqlite3
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -84,16 +83,6 @@ CREATE TABLE schedule (
     caption TEXT NOT NULL,
     status TEXT NOT NULL,
     created_at TEXT NOT NULL
-);
-CREATE TABLE approvals (
-    approval_id INTEGER PRIMARY KEY,
-    schedule_id INTEGER REFERENCES schedule(schedule_id),
-    action TEXT NOT NULL,
-    requested_at TEXT NOT NULL,
-    decision TEXT,
-    decided_at TEXT,
-    decided_by TEXT,
-    details TEXT
 );
 CREATE TABLE contracts_index (
     contract_id TEXT PRIMARY KEY,
@@ -388,49 +377,13 @@ def insert_contracts_index(conn, campaigns, rng):
 
 
 def insert_schedule(conn, rng):
-    """6 posts already approved and scheduled + 4 proposals still waiting for approval.
-
-    A row is only added to `schedule` once its approval is granted. `approvals.details`
-    stores the proposed post as JSON.
-    """
-    for i in range(1, 11):
+    """6 posts planned in November 2026."""
+    for i in range(1, 7):
         creator_id = int(rng.integers(1, len(CREATORS) + 1))
         platform_id = int(rng.integers(1, 3))
         when = datetime(2026, 11, 1, 18, 0) + timedelta(days=i * 2)
-        created = when - timedelta(days=5)
-        caption = f"Upcoming post #{i}"
-        details = json.dumps(
-            {
-                "creator_id": creator_id,
-                "platform": PLATFORMS[platform_id - 1],
-                "post_datetime": when.isoformat(sep=" ", timespec="minutes"),
-                "caption": caption,
-            }
-        )
-        approved = i <= 6
-        if approved:
-            conn.execute(
-                "INSERT INTO schedule VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (
-                    i,
-                    creator_id,
-                    platform_id,
-                    when.isoformat(sep=" "),
-                    caption,
-                    "scheduled",
-                    created.isoformat(sep=" "),
-                ),
-            )
         conn.execute(
-            "INSERT INTO approvals VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                i,
-                i if approved else None,
-                "schedule_post",
-                created.isoformat(sep=" "),
-                "approved" if approved else None,
-                (created + timedelta(hours=3)).isoformat(sep=" ") if approved else None,
-                "account_manager" if approved else None,
-                details,
-            ),
-        )
+            "INSERT INTO schedule VALUES (?, ?, ?, ?, ?, 'scheduled', ?)",
+            (i, creator_id, platform_id, str(when), f"Upcoming post #{i}",
+             str(when - timedelta(days=5))),
+        )  # fmt: skip
