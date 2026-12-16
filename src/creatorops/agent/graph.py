@@ -1,39 +1,30 @@
-"""The LangGraph agent.
+"""The LangGraph agent behind the chatbot.
 
-    START -> router -> (out_of_scope) -> refuse -> END
-                    -> agent <-> tools            (tool loop, max MAX_STEPS LLM calls)
-                                 tools -> approval -> agent   (interrupt: a human decides)
-                       agent -> finalize -> END   (citation check + abstention)
-
-The graph is checkpointed, so a run that stops at the approval step can be resumed later
-with Copilot.resume(thread_id, approved=True/False).
+START -> rewrite -> router -> refuse -> END            (question outside of the agency's work)
+                           -> agent <-> tools          (tool loop, max MAX_STEPS LLM calls)
+                              agent -> finalize -> END (citation check, "I don't know")
 """
 
+import json
 import time
-import uuid
 from datetime import date
 from typing import TypedDict
 
-from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
-from langgraph.types import Command, interrupt
 
 from creatorops.agent import citations
 from creatorops.agent.prompts import (
     ABSTAIN_ANSWER,
     AGENT_PROMPT,
     OUT_OF_SCOPE_ANSWER,
+    REWRITE_EXAMPLES,
+    REWRITE_INPUT,
+    REWRITE_PROMPT,
     SCHEMA_HINT,
 )
-from creatorops.agent.router import ALL_TOOLS, ROUTE_TOOLS, route_question
-from creatorops.agent.tools import (
-    TOOL_SCHEMAS,
-    call_read_tool,
-    format_for_llm,
-    result_to_sources,
-)
+from creatorops.agent.router import ROUTE_TOOLS, route_question
+from creatorops.agent.tools import TOOL_SCHEMAS, call_tool, format_for_llm, result_to_sources
 from creatorops.llm.client import get_llm
-from creatorops.tools.scheduling import decide_approval, propose_schedule_post
 from creatorops.tools.sql import explain_schema, run_sql
 
 MAX_STEPS = 6
@@ -41,13 +32,12 @@ MAX_STEPS = 6
 
 class AgentState(TypedDict, total=False):
     question: str
+    history: list[str]  # [previous question, previous answer], empty for a new chat
     route: str
     messages: list[dict]
     last_calls: list[dict]
     sources: list[dict]
-    tool_calls: list[dict]  # every tool call, for the trajectory evaluation
-    pending: dict | None  # schedule proposal waiting for a human
-    approval: dict | None  # the human decision once made
+    tool_calls: list[dict]
     steps: int
     usage: dict
     answer: str
@@ -60,78 +50,75 @@ class AgentState(TypedDict, total=False):
 def add_usage(usage: dict, new: dict) -> dict:
     return {
         "llm_calls": usage.get("llm_calls", 0) + 1,
-        "prompt_tokens": usage.get("prompt_tokens", 0) + new.get("prompt_tokens", 0),
-        "completion_tokens": usage.get("completion_tokens", 0) + new.get("completion_tokens", 0),
+        "prompt_tokens": usage.get("prompt_tokens", 0) + new["prompt_tokens"],
+        "completion_tokens": usage.get("completion_tokens", 0) + new["completion_tokens"],
     }
 
 
-def lookup_values() -> str:
-    """The small tables (creators, platforms, brands) so the model knows the ids and names."""
-    lines = []
-    for table, id_col in [
-        ("creators", "creator_id"),
-        ("platforms", "platform_id"),
-        ("brands", "brand_id"),
-    ]:
-        rows = run_sql(f"SELECT {id_col}, name FROM {table} ORDER BY {id_col}").get("rows", [])
-        lines.append(f"- {table}: " + ", ".join(f"{i} = {name}" for i, name in rows))
-    return "\n".join(lines)
-
-
 def schema_text() -> str:
-    tables = explain_schema()["tables"]
-    return SCHEMA_HINT.format(
-        tables="\n".join(
-            f"- {t}({', '.join(info['columns'])}): {info['description']}"
-            for t, info in tables.items()
-        ),
-        lookups=lookup_values(),
+    """Tables + the ids and names of the small tables, so the LLM writes correct SQL."""
+    tables = "\n".join(
+        f"- {name}({', '.join(info['columns'])}): {info['description']}"
+        for name, info in explain_schema()["tables"].items()
     )
+    lookups = []
+    for table in ("creators", "platforms", "brands"):
+        rows = run_sql(f"SELECT * FROM {table} ORDER BY 1")["rows"]
+        lookups.append(f"- {table}: " + ", ".join(f"{r[0]} = {r[1]}" for r in rows))
+    return SCHEMA_HINT.format(tables=tables, lookups="\n".join(lookups))
 
 
-def build_graph(llm=None, use_router: bool = True, checkpointer=None):
-    llm = llm or get_llm()
-
-    def tools_for(route: str) -> list[str]:
-        return ROUTE_TOOLS.get(route, []) if use_router else ALL_TOOLS
+def build_graph(llm):
+    def rewrite(state: AgentState):
+        """Turn a follow-up ("and C005?") into a complete question."""
+        if not state["history"]:
+            return {"usage": {}}
+        previous, answer = state["history"]
+        messages = [{"role": "system", "content": REWRITE_PROMPT}]
+        for *example, rewritten in [
+            *REWRITE_EXAMPLES,
+            (previous, answer[:500], state["question"], None),
+        ]:
+            text = REWRITE_INPUT.format(previous=example[0], answer=example[1], question=example[2])
+            messages.append({"role": "user", "content": text})
+            if rewritten:
+                content = json.dumps({"question": rewritten})
+                messages.append({"role": "assistant", "content": content})
+        response = llm.chat(messages, json_mode=True)
+        try:
+            question = json.loads(response["content"]).get("question")
+        except (json.JSONDecodeError, AttributeError):
+            question = None
+        return {
+            "question": question or state["question"],
+            "usage": add_usage({}, response["usage"]),
+        }
 
     def router(state: AgentState):
-        question = state["question"]
-        usage = {}
-        if use_router:
-            route, router_usage = route_question(llm, question)
-            usage = add_usage(usage, router_usage)
-        else:
-            route = "hybrid"  # ablation: no routing, every tool available
-        needs_schema = any(t in tools_for(route) for t in ("run_sql", "schedule_post"))
+        route, usage = route_question(llm, state["question"])
         system = AGENT_PROMPT.format(
             today=date.today().isoformat(),
             route=route,
-            schema=schema_text() if needs_schema else "",
+            schema=schema_text() if "run_sql" in ROUTE_TOOLS[route] else "",
         )
         return {
             "route": route,
             "messages": [
                 {"role": "system", "content": system},
-                {"role": "user", "content": question},
-            ],  # fmt: skip
+                {"role": "user", "content": state["question"]},
+            ],
             "sources": [],
             "tool_calls": [],
-            "pending": None,
-            "approval": None,
             "steps": 0,
-            "usage": usage,
+            "usage": add_usage(state["usage"], usage),
         }
 
     def agent(state: AgentState):
-        schemas = [TOOL_SCHEMAS[name] for name in tools_for(state["route"])]
+        schemas = [TOOL_SCHEMAS[name] for name in ROUTE_TOOLS[state["route"]]]
         response = llm.chat(state["messages"], tools=schemas)
         message = {"role": "assistant", "content": response["content"]}
         if response["tool_calls"]:
-            message["tool_calls"] = [
-                {"function": {"name": c["name"], "arguments": c["arguments"]}}
-                for c in response["tool_calls"]
-            ]
+            message["tool_calls"] = [{"function": call} for call in response["tool_calls"]]
         return {
             "messages": state["messages"] + [message],
             "last_calls": response["tool_calls"],
@@ -139,142 +126,72 @@ def build_graph(llm=None, use_router: bool = True, checkpointer=None):
             "usage": add_usage(state["usage"], response["usage"]),
         }
 
-    def after_agent(state: AgentState):
-        if state["last_calls"] and state["steps"] < MAX_STEPS:
-            return "tools"
-        return "finalize"
-
     def tools(state: AgentState):
-        messages = list(state["messages"])
-        sources = list(state["sources"])
-        log = list(state["tool_calls"])
-        pending = None
-        allowed = tools_for(state["route"])
-
+        messages, sources = list(state["messages"]), list(state["sources"])
         for call in state["last_calls"]:
-            name, args = call["name"], call["arguments"]
-            log.append({"name": name, "arguments": args})
-            if name not in allowed:
-                text = f"ERROR: tool {name} is not available for this question."
-            elif name == "schedule_post":
-                try:
-                    result = propose_schedule_post(**args)
-                except (TypeError, ValueError) as e:
-                    result = {"error": f"Bad arguments for schedule_post: {e}"}
-                if "error" in result:
-                    text = f"ERROR: {result['error']}"
-                else:
-                    pending = result
-                    text = (f"Approval request #{result['approval_id']} created. "
-                            "Waiting for a human to approve it. Nothing is scheduled yet.")  # fmt: skip
+            name = call["name"]
+            if name in ROUTE_TOOLS[state["route"]]:
+                result = call_tool(name, call["arguments"])
             else:
-                result = call_read_tool(name, args)
-                new_sources = result_to_sources(name, result, start_n=len(sources) + 1)
-                sources += new_sources
-                text = format_for_llm(name, result, new_sources)
+                result = {"error": f"tool {name} is not available for this question."}
+            new_sources = result_to_sources(name, result, start_n=len(sources) + 1)
+            sources += new_sources
+            text = format_for_llm(name, result, new_sources)
             messages.append({"role": "tool", "content": text, "tool_name": name})
-            if pending:
-                break  # stop here and ask the human first
-
-        return {"messages": messages, "sources": sources, "tool_calls": log, "pending": pending}
-
-    def after_tools(state: AgentState):
-        return "approval" if state.get("pending") else "agent"
-
-    def approval(state: AgentState):
-        # the graph stops here; the value passed to resume() comes back from interrupt()
-        decision = interrupt({"type": "approval_required", "proposal": state["pending"]})
-        approved = bool(decision.get("approved"))
-        result = decide_approval(
-            state["pending"]["approval_id"], approved, decision.get("decided_by", "user")
-        )
-        if "error" in result:
-            text = f"ERROR: {result['error']}"
-        elif approved:
-            text = (f"The human APPROVED request #{result['approval_id']}. The post is scheduled "
-                    f"(schedule_id {result['schedule_id']}).")  # fmt: skip
-        else:
-            text = f"The human REJECTED request #{result['approval_id']}. Nothing was scheduled."
-        messages = state["messages"] + [{"role": "tool", "content": text,
-                                          "tool_name": "schedule_post"}]  # fmt: skip
-        return {"messages": messages, "pending": None, "approval": result}
+        return {
+            "messages": messages,
+            "sources": sources,
+            "tool_calls": state["tool_calls"] + state["last_calls"],
+        }
 
     def finalize(state: AgentState):
-        answer = state["messages"][-1].get("content") or ""
-        if state["messages"][-1]["role"] != "assistant":
-            answer = ""
+        answer = state["messages"][-1]["content"]
         check = citations.verify(answer, state["sources"], state["route"])
-        if check["abstained"] and not citations.looks_like_abstention(answer):
-            check["answer"] = ABSTAIN_ANSWER
-        if not answer.strip():
+        if not answer.strip() or (
+            check["abstained"] and not citations.looks_like_abstention(answer)
+        ):
             check.update(answer=ABSTAIN_ANSWER, abstained=True, unverified=False)
         return check
 
     def refuse(state: AgentState):
-        return {"answer": OUT_OF_SCOPE_ANSWER, "abstained": True, "citations": [],
-                "invalid_citations": [], "unverified": False}  # fmt: skip
+        return {"answer": OUT_OF_SCOPE_ANSWER, "abstained": True}
 
     graph = StateGraph(AgentState)
-    graph.add_node("router", router)
-    graph.add_node("agent", agent)
-    graph.add_node("tools", tools)
-    graph.add_node("approval", approval)
-    graph.add_node("finalize", finalize)
-    graph.add_node("refuse", refuse)
-    graph.add_edge(START, "router")
+    for node in (rewrite, router, agent, tools, finalize, refuse):
+        graph.add_node(node.__name__, node)
+    graph.add_edge(START, "rewrite")
+    graph.add_edge("rewrite", "router")
     graph.add_conditional_edges(
         "router", lambda s: "refuse" if s["route"] == "out_of_scope" else "agent"
     )
-    graph.add_conditional_edges("agent", after_agent)
-    graph.add_conditional_edges("tools", after_tools)
-    graph.add_edge("approval", "agent")
+    graph.add_conditional_edges(
+        "agent", lambda s: "tools" if s["last_calls"] and s["steps"] < MAX_STEPS else "finalize"
+    )
+    graph.add_edge("tools", "agent")
     graph.add_edge("finalize", END)
     graph.add_edge("refuse", END)
-    return graph.compile(checkpointer=checkpointer or InMemorySaver())
+    return graph.compile()
 
 
 class Copilot:
-    """Small wrapper used by the API, the eval scripts and the CLI."""
+    """Small wrapper used by the Streamlit app and the evaluation."""
 
-    def __init__(self, llm=None, use_router: bool = True):
-        self.graph = build_graph(llm=llm, use_router=use_router)
+    def __init__(self, llm=None):
+        self.graph = build_graph(llm or get_llm())
 
-    def ask(self, question: str, thread_id: str | None = None) -> dict:
-        thread_id = thread_id or str(uuid.uuid4())
+    def ask(self, question: str, history: list[str] | None = None) -> dict:
         start = time.time()
-        self.graph.invoke({"question": question}, self.config(thread_id))
-        return self.result(thread_id, time.time() - start)
-
-    def resume(self, thread_id: str, approved: bool, decided_by: str = "user") -> dict:
-        start = time.time()
-        self.graph.invoke(
-            Command(resume={"approved": approved, "decided_by": decided_by}),
-            self.config(thread_id),
-        )
-        return self.result(thread_id, time.time() - start)
-
-    @staticmethod
-    def config(thread_id: str) -> dict:
-        return {"configurable": {"thread_id": thread_id}, "recursion_limit": 40}
-
-    def result(self, thread_id: str, seconds: float) -> dict:
-        state = self.graph.get_state(self.config(thread_id))
-        values = state.values
-        waiting = bool(state.next)  # the graph stopped at the approval step
+        state = self.graph.invoke({"question": question, "history": history or []})
         return {
-            "thread_id": thread_id,
-            "status": "waiting_approval" if waiting else "done",
-            "question": values.get("question"),
-            "route": values.get("route"),
-            "answer": None if waiting else values.get("answer"),
-            "pending_approval": values.get("pending") if waiting else None,
-            "approval": values.get("approval"),
-            "citations": values.get("citations", []),
-            "invalid_citations": values.get("invalid_citations", []),
-            "abstained": values.get("abstained", False),
-            "unverified": values.get("unverified", False),
-            "sources": values.get("sources", []),
-            "tool_calls": values.get("tool_calls", []),
-            "usage": values.get("usage", {}),
-            "latency_s": round(seconds, 2),
+            "question": state["question"],
+            "route": state["route"],
+            "answer": state["answer"],
+            "citations": state.get("citations", []),
+            "invalid_citations": state.get("invalid_citations", []),
+            "abstained": state["abstained"],
+            "unverified": state.get("unverified", False),
+            "sources": state["sources"],
+            "tool_calls": state["tool_calls"],
+            "usage": state["usage"],
+            "latency_s": round(time.time() - start, 2),
         }

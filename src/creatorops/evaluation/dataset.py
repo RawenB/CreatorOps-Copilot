@@ -3,17 +3,17 @@
 import json
 from pathlib import Path
 
-DATASET = Path("eval/datasets/questions_v1.jsonl")
-TYPES = ["policy", "contract", "sql", "hybrid", "action", "unanswerable"]
+DATASET = Path("eval/datasets/questions.jsonl")
+TYPES = ["policy", "contract", "sql", "hybrid", "unanswerable"]
 REQUIRED = ["id", "question", "type", "gold_doc_ids", "gold_passages", "gold_sql",
             "expected_tools", "reference_answer"]  # fmt: skip
 
 
-def load_questions(path=DATASET, types=None, limit=None) -> list[dict]:
-    items = [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
+def load_questions(types=None) -> list[dict]:
+    items = [json.loads(line) for line in DATASET.read_text().splitlines() if line.strip()]
     if types:
         items = [i for i in items if i["type"] in types]
-    return items[:limit] if limit else items
+    return items
 
 
 def check_fields(items: list[dict]) -> list[str]:

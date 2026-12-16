@@ -1,25 +1,17 @@
 """Agent graph tests with the fake LLM (no Ollama needed)."""
 
-import sqlite3
-
 import pytest
 
 from creatorops.agent.citations import cited_numbers, verify
 from creatorops.agent.graph import Copilot
 from creatorops.agent.router import keyword_route
-from creatorops.config import settings
 from creatorops.llm.client import FakeLLM
 
 pytestmark = pytest.mark.usefixtures("tiny_corpus")
 
 
-def schedule_count():
-    return sqlite3.connect(settings.db_path).execute("SELECT COUNT(*) FROM schedule").fetchone()[0]
-
-
 def test_policy_question_is_answered_with_a_valid_citation():
     result = Copilot(llm=FakeLLM()).ask("Do I need a paid partnership label on Instagram?")
-    assert result["status"] == "done"
     assert result["route"] == "policy"
     assert [c["name"] for c in result["tool_calls"]] == ["search_policies"]
     assert result["citations"] == [1]
@@ -33,38 +25,26 @@ def test_out_of_scope_question_is_refused_without_tools():
     assert result["tool_calls"] == []
 
 
-def test_schedule_stops_for_approval_and_writes_only_after_yes():
-    copilot = Copilot(llm=FakeLLM())
-    before = schedule_count()
-
-    result = copilot.ask("Schedule a post for Creator A on Instagram")
-    assert result["status"] == "waiting_approval"
-    assert result["pending_approval"]["creator_name"] == "Creator A"
-    assert schedule_count() == before  # nothing written yet
-
-    result = copilot.resume(result["thread_id"], approved=True)
-    assert result["status"] == "done"
-    assert result["approval"]["decision"] == "approved"
-    assert schedule_count() == before + 1
+def test_tools_outside_the_route_are_not_offered_to_actions():
+    result = Copilot(llm=FakeLLM()).ask("Publish this caption now")
+    assert result["route"] == "out_of_scope"
 
 
-def test_rejected_schedule_writes_nothing():
-    copilot = Copilot(llm=FakeLLM())
-    before = schedule_count()
-    result = copilot.ask("Schedule a post for Creator A on Instagram")
-    result = copilot.resume(result["thread_id"], approved=False)
-    assert result["approval"]["decision"] == "rejected"
-    assert schedule_count() == before
+def test_follow_up_is_rewritten_with_the_history():
+    class RewritingLLM(FakeLLM):
+        def chat(self, messages, tools=None, json_mode=False):
+            response = super().chat(messages, tools, json_mode)
+            if "New message: and C005?" in messages[-1]["content"]:
+                response["content"] = '{"question": "Is contract C005 exclusive?"}'
+            return response
 
-
-def test_without_router_all_tools_are_offered():
-    llm = FakeLLM()
-    Copilot(llm=llm, use_router=False).ask("Do I need a label?")
-    assert len(llm.calls) == 2  # no router call: agent call + final answer
+    history = ["Is contract C003 exclusive?", "No [1]."]
+    result = Copilot(llm=RewritingLLM()).ask("and C005?", history)
+    assert result["question"] == "Is contract C005 exclusive?"
+    assert result["route"] == "contract"
 
 
 def test_keyword_router():
-    assert keyword_route("Schedule this for Friday") == "action"
     assert keyword_route("Is contract C003 exclusive?") == "contract"
     assert keyword_route("Which creator had the best reach?") == "sql"
     assert keyword_route("Best reach creator, and is that allowed by the policy?") == "hybrid"

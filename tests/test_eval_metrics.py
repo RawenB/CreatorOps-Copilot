@@ -58,10 +58,8 @@ def test_keyword_score_with_alternatives():
 
 
 def test_trajectory_ok_keeps_order():
-    assert trajectory_ok(
-        ["explain_schema", "run_sql", "schedule_post"], ["run_sql", "schedule_post"]
-    )
-    assert not trajectory_ok(["schedule_post", "run_sql"], ["run_sql", "schedule_post"])
+    assert trajectory_ok(["explain_schema", "run_sql", "find_clause"], ["run_sql", "find_clause"])
+    assert not trajectory_ok(["find_clause", "run_sql"], ["run_sql", "find_clause"])
 
 
 def test_precision_recall():
@@ -75,4 +73,4 @@ def test_dataset_is_valid_and_big_enough():
     assert check_fields(items) == []
     counts = Counter(i["type"] for i in items)
     assert len(items) >= 120
-    assert counts["unanswerable"] >= 10 and counts["action"] >= 15
+    assert counts["unanswerable"] >= 10

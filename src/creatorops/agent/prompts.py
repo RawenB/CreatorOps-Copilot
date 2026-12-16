@@ -9,8 +9,8 @@ Routes:
 - "contract": what a brand or talent contract says (exclusivity, payment, termination, usage rights...).
 - "sql": numbers about the agency's creators, posts, metrics, campaigns, brands or schedule.
 - "hybrid": needs numbers from the database AND rules or contract text to answer.
-- "action": the user asks to DO something, like scheduling a post or creating a ticket / task.
-- "out_of_scope": anything unrelated to the agency's work (general knowledge, coding, weather...).
+- "out_of_scope": anything unrelated to the agency's work (general knowledge, coding, weather...), or a request
+  to DO something (schedule or publish a post, change or delete data): the assistant only answers questions.
 
 Examples:
 "Do I need #ad on a sponsored TikTok?" -> {"route": "policy"}
@@ -19,10 +19,35 @@ Examples:
 "Which creator had the highest engagement rate on Reels in August 2026?" -> {"route": "sql"}
 "Creator B works with an alcohol brand: what does their contract say and what do Meta ad rules require?" -> {"route": "hybrid"}
 "Creator D's reach dropped in June: what does our reporting SOP say about it?" -> {"route": "hybrid"}
-"Schedule this caption for Creator A on Instagram on Friday at 18:00" -> {"route": "action"}
-"Create a ticket to fix the disclosure of post 166" -> {"route": "action"}
+"Schedule a post for Creator A on Friday at 18:00" -> {"route": "out_of_scope"}
 "What's the capital of Australia?" -> {"route": "out_of_scope"}
 """
+
+REWRITE_PROMPT = """The user chats with a search engine that does not remember the conversation.
+Rewrite the new message as a complete question, with the real names instead of "it", "they" or "and X?".
+If the message is already complete or changes the subject, copy it unchanged. Never answer it.
+Answer with JSON only: {"question": "<question>"}."""
+
+REWRITE_INPUT = "Previous question: {previous}\nPrevious answer: {answer}\nNew message: {question}"
+
+# (previous question, previous answer, new message, rewritten). Another topic on purpose: the small
+# model sometimes copies names from the examples.
+REWRITE_EXAMPLES = [
+    ("How tall is Mont Blanc, and in which country is it?", "4,806 m, France and Italy.",
+     "and Everest?", "How tall is Everest, and in which country is it?"),
+    ("What is the longest river in Africa?", "The Nile.",
+     "where does it end?", "Where does the Nile end?"),
+    ("Is camping allowed in Yellowstone?", "Yes, with a permit.",
+     "what about fishing?", "Is fishing allowed in Yellowstone?"),
+    ("Who wrote Dune?", "Frank Herbert.",
+     "what other books did they write?", "What other books did Frank Herbert write?"),
+    ("Is the Louvre open on Monday, and what is the price?", "Yes, 22 euros.",
+     "when does it close?", "When does the Louvre close?"),
+    ("What is the longest river in Africa?", "The Nile.",
+     "Book a table for two tonight", "Book a table for two tonight"),
+    ("How tall is Mont Blanc?", "4,806 m.",
+     "Which city has the most museums?", "Which city has the most museums?"),
+]  # fmt: skip
 
 AGENT_PROMPT = """You are CreatorOps Copilot, the assistant of a small social-media agency that manages
 content creators. Today is {today}.
@@ -43,10 +68,6 @@ Rules:
    JOIN accounts a ON a.account_id = p.account_id JOIN creators c ON c.creator_id = a.creator_id
    WHERE p.format = 'reel' AND p.posted_at LIKE '2026-07%' GROUP BY c.name ORDER BY engagement_rate DESC
 6. To check if a caption can be posted, call check_post_compliance and cite its result.
-7. To create a task for the team, call create_ticket (with a reference when it is about a contract, post,
-   campaign, creator or policy) and give the ticket code (TCK-...) in the answer.
-8. To schedule a post, call schedule_post. It will NOT be scheduled until a human approves it, so never
-   say it is scheduled unless the tool result says the approval was granted.
 
 Question type: {route}.
 {schema}"""
@@ -62,8 +83,9 @@ JOIN platforms pl ON pl.platform_id = a.platform_id WHERE c.name = 'Creator C' A
 posts has no creator_id or platform_id column: always go through accounts."""
 
 OUT_OF_SCOPE_ANSWER = (
-    "I can only help with the agency's work: platform policies and advertising rules, creator contracts, "
-    "creator analytics and scheduling posts. This question is outside of that, so I won't answer it."
+    "I can only answer questions about the agency's work: platform policies and advertising rules, "
+    "creator contracts and creator analytics. I can't answer this one, and I can't do actions "
+    "like scheduling or editing data."
 )
 
 ABSTAIN_ANSWER = (
