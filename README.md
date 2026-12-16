@@ -40,5 +40,5 @@ To use the tools in Claude Desktop, add this to `claude_desktop_config.json`:
   "run", "python", "-m", "creatorops.mcp_server.server"]}}}
 ```
 
-How it works: [docs/architecture.md](docs/architecture.md). Project specification:
-[PDF](docs/CreatorOps_Copilot_Specification.pdf).
+How it works: [docs/architecture.md](docs/architecture.md). Project documents:
+[specification](docs/CreatorOps_Copilot_Specification.pdf) and [technical report](docs/CreatorOps_Copilot_Technical_Report.pdf).
