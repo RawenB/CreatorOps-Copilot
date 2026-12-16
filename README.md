@@ -14,6 +14,7 @@ simulated ([data card](docs/data_card.md)).
 | LangGraph | `src/creatorops/agent/graph.py` |
 | Benchmark (retrieval and answers) | `eval/`, results in [docs/evaluation.md](docs/evaluation.md) |
 | Web interface | `app.py` (Streamlit) |
+| Fine-tuning (optional) | `finetuning/`, results in [docs/finetuning.md](docs/finetuning.md) |
 
 ## Run it
 
