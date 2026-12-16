@@ -45,7 +45,7 @@ def content_hash(text: str) -> str:
 class Registry:
     def __init__(self, path: Path):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-        # check_same_thread=False: the API reads it from worker threads (single user, mostly reads)
+        # check_same_thread=False: Streamlit reads it from several threads (single user, mostly reads)
         self.conn = sqlite3.connect(path, check_same_thread=False)
         self.conn.executescript(SCHEMA)
 

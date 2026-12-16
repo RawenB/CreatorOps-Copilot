@@ -1,12 +1,8 @@
 """Split documents into chunks.
 
-Two strategies:
-- structure_chunks: first split by sections (markdown headings, numbered clauses like
-  "4. Exclusivity" or "Section 2.1", ARTICLE headings), then cut long sections into
-  smaller pieces on paragraph boundaries. Each chunk remembers its section path.
-- fixed_chunks: plain fixed-size windows (used as a baseline in the ablation).
-
-Every chunk keeps char_start / char_end so we can highlight the exact passage in the UI.
+First split by sections (markdown headings, numbered clauses like "4. Exclusivity" or "Section 2.1",
+ARTICLE headings), then cut long sections into smaller pieces on paragraph boundaries.
+Every chunk remembers its section path and its position in the document (char_start / char_end).
 """
 
 import re

@@ -1,1 +1,1 @@
-"""LangGraph agent: routing, tool loop, human approval interrupts and citation verification."""
+"""LangGraph agent: follow-ups, routing, tool loop and citation check."""

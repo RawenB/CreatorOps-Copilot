@@ -1,6 +1,6 @@
 """Hybrid retrieval: dense + BM25 merged with Reciprocal Rank Fusion, then optional reranking.
 
-mode="dense" / "bm25" / "hybrid" is used by the ablation study to compare the three.
+mode="dense" / "bm25" / "hybrid" is used by the retrieval benchmark to compare the three.
 """
 
 from creatorops.config import settings

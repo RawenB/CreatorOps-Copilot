@@ -1,8 +1,8 @@
-"""check_post_compliance: a checklist for a caption before it is scheduled.
+"""check_post_compliance: a checklist for a caption before it is posted.
 
 The checks are simple rules written from the documents in the corpus (FTC, UK CAP, platform policies,
 agency SOP). They are deterministic on purpose: the same caption always gets the same verdict, and every
-problem points to the exact passage of the stored document it comes from (so the UI can highlight it).
+problem points to the exact passage of the stored document it comes from.
 
 What it does NOT check: the image / video itself, health or performance claims, local laws of every
 country. The verdict is a help for the account manager, not a legal opinion.
@@ -77,7 +77,7 @@ MESSAGES = {
 
 
 def find_passage(doc_id: str, quote: str) -> dict | None:
-    """The stored chunk (latest version) that contains the quote, with exact offsets for highlighting."""
+    """The stored chunk (latest version) that contains the quote."""
     for chunk in get_registry().all_chunks(latest_only=True):
         if chunk["doc_id"] == doc_id and normalize(quote) in normalize(chunk["text"]):
             return to_source(chunk)

@@ -1,7 +1,7 @@
 """LLM judge with a fixed rubric: faithfulness (grounded in the sources) and correctness.
 
 Limitation: the judge is the same local model as the assistant (qwen3:8b), so it can share
-its blind spots. That's why a sample is also checked by hand (eval/runs/spot_check.csv).
+its blind spots (see docs/evaluation.md).
 """
 
 import json
