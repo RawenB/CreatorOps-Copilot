@@ -3,6 +3,7 @@
 import streamlit as st
 
 from creatorops.agent.graph import Copilot
+from creatorops.auth import check_login, load_users
 
 EXAMPLES = [
     "Can I rely only on Instagram's paid partnership tool to disclose a sponsorship?",
@@ -15,6 +16,20 @@ EXAMPLES = [
 @st.cache_resource(show_spinner="Loading the assistant...")
 def get_copilot() -> Copilot:
     return Copilot()
+
+
+def login_page() -> None:
+    if not load_users():
+        st.info("No account yet. Create one in a terminal with `make user`, then reload this page.")
+        return
+    with st.form("login"):
+        username = st.text_input("Username")
+        password = st.text_input("Password", type="password")
+        if st.form_submit_button("Log in"):
+            if check_login(username, password):
+                st.session_state.user = username.strip().lower()
+                st.rerun()
+            st.error("Wrong username or password.")
 
 
 def show_source(source: dict) -> None:
@@ -65,6 +80,16 @@ def show_message(message: dict) -> None:
 st.set_page_config(page_title="CreatorOps Copilot", page_icon="💬")
 st.title("CreatorOps Copilot")
 st.caption("Ask about platform rules, brand contracts and creator performance.")
+
+if "user" not in st.session_state:
+    login_page()
+    st.stop()
+
+with st.sidebar:
+    st.write(f"Logged in as **{st.session_state.user}**")
+    if st.button("Log out"):
+        st.session_state.clear()
+        st.rerun()
 
 messages = st.session_state.setdefault("messages", [])
 question = st.chat_input("Ask a question...")
