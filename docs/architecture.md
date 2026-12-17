@@ -27,6 +27,12 @@
 
 The MCP server exposes the same tools, plus `explain_schema` (the chatbot has the schema in its prompt).
 
+## Login (`src/creatorops/auth.py`)
+
+The chat is only shown after a login. `make user` creates an account. Only a salted scrypt hash of the password is
+saved, in `data/users.json`, which is not committed. All users have the same access: there are no roles. The login
+protects the web page only, the MCP server runs on the computer of the person who starts it.
+
 ## Document management
 
 - **Chunks** follow headings and numbered clauses (max 1200 characters). Metadata: document, type, platform,

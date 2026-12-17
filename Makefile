@@ -6,6 +6,9 @@ data:  # database, documents and search index (first time: a few minutes)
 	uv run python scripts/download_corpus.py
 	uv run python scripts/ingest.py
 
+user:  # create an account for the login page (or change its password)
+	uv run python -m creatorops.auth
+
 run:
 	HF_HUB_OFFLINE=1 uv run streamlit run app.py
 
@@ -22,4 +25,4 @@ eval:
 	HF_HUB_OFFLINE=1 uv run python eval/run_agent_eval.py
 	HF_HUB_OFFLINE=1 uv run python eval/run_generation_eval.py
 
-.PHONY: install data run mcp test eval
+.PHONY: install data user run mcp test eval

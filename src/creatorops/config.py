@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     data_dir: Path = DATA_DIR
     manifest_path: Path = DATA_DIR / "manifest.csv"
     db_path: Path = DATA_DIR / "creatorops.sqlite"
+    users_path: Path = DATA_DIR / "users.json"
 
     # vector store (Qdrant in a local folder)
     qdrant_path: Path = DATA_DIR / "qdrant"

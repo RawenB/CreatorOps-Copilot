@@ -22,6 +22,7 @@ data/clauses/
 data/*.sqlite
 data/*.sqlite-*
 data/qdrant*/
+data/users.json
 
 # Models, experiment tracking, checkpoints
 models/
