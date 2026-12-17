@@ -24,6 +24,7 @@ You need [uv](https://docs.astral.sh/uv/) and [Ollama](https://ollama.com/).
 make install
 ollama pull qwen3:8b
 make data     # first time only: database, documents, search index
+make user     # create your account for the login page
 make run      # http://localhost:8501
 ```
 
